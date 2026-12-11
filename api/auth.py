@@ -2,7 +2,7 @@ from typing import Annotated
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import EmailStr, Field
+from pydantic import Field
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ def unauthorized(detail: str) -> HTTPException:
 
 
 class RegisterIn(CamelModel):
-    email: EmailStr
+    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     name: str = Field(min_length=2, max_length=100)
     password: str = Field(min_length=15, max_length=128)
 

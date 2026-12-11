@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
@@ -25,7 +25,7 @@ class CourseOut(CamelModel):
 
 class StudentIn(CamelModel):
     name: str = Field(min_length=2)
-    email: EmailStr
+    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class StudentOut(StudentIn):
@@ -61,6 +61,6 @@ class Token(BaseModel):
 
 class UserOut(CamelModel):
     id: int
-    email: EmailStr
+    email: str
     role: str
     student_id: int | None
