@@ -117,6 +117,10 @@ class CourseType:
     level: str
 
     @strawberry.field
+    async def enrolled_count(self, info: Info) -> int:
+        return len(await info.context.enrollments_of_course.load(self.id))
+
+    @strawberry.field(permission_classes=[IsAdmin])
     async def enrollments(self, info: Info) -> list["EnrollmentType"]:
         return await info.context.enrollments_of_course.load(self.id)
 
@@ -127,7 +131,7 @@ class StudentType:
     name: str
     email: str | None = strawberry.field(permission_classes=[IsSelfOrAdmin])
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsSelfOrAdmin])
     async def enrollments(self, info: Info) -> list["EnrollmentType"]:
         return await info.context.enrollments_of_student.load(int(self.id))
 
@@ -204,11 +208,14 @@ class Query:
         stmt = select(Student).order_by(Student.id).limit(check_limit(limit))
         return info.context.db.scalars(stmt).all()
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsAuthenticated])
     def student(self, info: Info, id: strawberry.ID) -> StudentType | None:
-        return info.context.db.get(Student, parse_id(id))
+        student_id = parse_id(id)
+        if not can_access_student(info.context.user, student_id):
+            raise GraphQLError("Not allowed to read this student")
+        return info.context.db.get(Student, student_id)
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsAdmin])
     def enrollments(self, info: Info, limit: int = 20) -> list[EnrollmentType]:
         stmt = select(Enrollment).order_by(Enrollment.id).limit(check_limit(limit))
         return info.context.db.scalars(stmt).all()
@@ -216,17 +223,18 @@ class Query:
 
 @strawberry.type
 class Mutation:
-    @strawberry.mutation
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
     def enroll(self, info: Info, input: EnrollInput) -> EnrollPayload:
+        student_id = parse_id(input.student_id)
+        if not can_access_student(info.context.user, student_id):
+            raise GraphQLError("You can enroll only yourself")
         try:
-            enrollment = services.enroll(
-                info.context.db, input.course_id, parse_id(input.student_id)
-            )
+            enrollment = services.enroll(info.context.db, input.course_id, student_id)
         except services.ServiceError as err:
             return EnrollPayload(user_errors=as_user_errors(err))
         return EnrollPayload(enrollment=enrollment)
 
-    @strawberry.mutation
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
     def like_course(self, info: Info, id: strawberry.ID) -> LikePayload:
         try:
             course = services.like_course(info.context.db, id)
