@@ -2,7 +2,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Course, Enrollment, Student
+from models import Course, Enrollment, Student, User
 
 CONSTRAINT_ERRORS = {
     "students_email_key": ("EMAIL_TAKEN", "Student with this email already exists"),
@@ -12,6 +12,7 @@ CONSTRAINT_ERRORS = {
     ),
     "enrollments_course_id_fkey": ("COURSE_NOT_FOUND", "Course not found"),
     "enrollments_student_id_fkey": ("STUDENT_NOT_FOUND", "Student not found"),
+    "users_email_key": ("EMAIL_TAKEN", "Student with this email already exists"),
 }
 
 
@@ -59,3 +60,24 @@ def like_course(db: Session, course_id: str) -> Course:
         raise ServiceError("COURSE_NOT_FOUND", "Course not found")
     commit(db)
     return course
+
+
+def register(db: Session, name: str, email: str, password_hash: str) -> User:
+    student = Student(name=name, email=email)
+    user = User(email=email, password_hash=password_hash, role="student")
+    user.student = student
+    db.add(user)
+    commit(db)
+    return user
+
+
+def get_enrollment(db: Session, enrollment_id: int) -> Enrollment:
+    enrollment = db.get(Enrollment, enrollment_id)
+    if enrollment is None:
+        raise ServiceError("ENROLLMENT_NOT_FOUND", "Enrollment not found")
+    return enrollment
+
+
+def cancel_enrollment(db: Session, enrollment: Enrollment) -> None:
+    db.delete(enrollment)
+    commit(db)

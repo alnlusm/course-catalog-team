@@ -81,3 +81,5 @@ class User(Base):
     student_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("students.id", ondelete="SET NULL"), unique=True
     )
+
+    student: Mapped[Student | None] = relationship()

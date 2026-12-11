@@ -2,13 +2,15 @@ from typing import Annotated
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import EmailStr, Field
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db import get_db
 from models import User
-from schemas import Token
+import services
+from schemas import CamelModel, Token
 from security import (
     DUMMY_HASH,
     create_access_token,
@@ -27,8 +29,25 @@ def unauthorized(detail: str) -> HTTPException:
     return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
+class RegisterIn(CamelModel):
+    email: EmailStr
+    name: str = Field(min_length=2, max_length=100)
+    password: str = Field(min_length=15, max_length=128)
+
+
+@router.post("/register", response_model=Token, status_code=201)
+def register(data: RegisterIn, db: SessionDep):
+    user = services.register(
+        db,
+        name=data.name.strip(),
+        email=data.email.lower(),
+        password_hash=password_hash.hash(data.password),
+    )
+    return Token(access_token=create_access_token(user.id))
+
+
 def authenticate(db: Session, email: str, password: str) -> User | None:
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email.lower()))
     hashed = user.password_hash if user else DUMMY_HASH
     valid = password_hash.verify(password, hashed)
     return user if user and valid else None
