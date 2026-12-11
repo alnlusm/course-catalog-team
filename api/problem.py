@@ -1,6 +1,8 @@
+import logging
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -8,11 +10,14 @@ from services import ServiceError
 
 BASE = "https://example.com/problems/"
 
+log = logging.getLogger("uvicorn.error")
+
 PROBLEMS = {
     "EMAIL_TAKEN": (409, "email-taken", "Email already in use"),
     "ALREADY_ENROLLED": (409, "already-enrolled", "Already enrolled"),
     "COURSE_NOT_FOUND": (404, "course-not-found", "Course not found"),
     "STUDENT_NOT_FOUND": (404, "student-not-found", "Student not found"),
+    "ENROLLMENT_NOT_FOUND": (404, "enrollment-not-found", "Enrollment not found"),
 }
 
 
@@ -48,4 +53,34 @@ def install(app: FastAPI) -> None:
     async def on_http_error(request: Request, exc: StarletteHTTPException):
         title = HTTPStatus(exc.status_code).phrase
         detail = exc.detail if exc.detail != title else None
-        return problem(request, exc.status_code, title, detail, headers=exc.headers)
+        if exc.status_code in (401, 403, 429):
+            log.warning("refused %s %s %s %s", exc.status_code, request.method,
+                        request.url.path, detail)
+        slug = getattr(exc, "slug", None)
+        kind = BASE + slug if slug else "about:blank"
+        return problem(request, exc.status_code, title, detail, type=kind,
+                       headers=exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def on_validation_error(request: Request, exc: RequestValidationError):
+        errors = [
+            {
+                "field": ".".join(str(part) for part in err["loc"][1:]) or "body",
+                "message": err["msg"],
+            }
+            for err in exc.errors()
+        ]
+        return problem(
+            request,
+            422,
+            "Validation error",
+            "The request has invalid fields",
+            type=BASE + "validation-error",
+            errors=errors,
+        )
+
+    @app.exception_handler(Exception)
+    async def on_unexpected(request: Request, exc: Exception):
+        log.error("unexpected error on %s %s: %s", request.method,
+                  request.url.path, type(exc).__name__)
+        return problem(request, 500, "Internal Server Error")
