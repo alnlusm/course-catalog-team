@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 import jwt
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from db import get_db
 from models import User
+import ratelimit
 import services
 from schemas import CamelModel, Token
 from security import (
@@ -23,6 +25,8 @@ SessionDep = Annotated[Session, Depends(get_db)]
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+log = logging.getLogger("uvicorn.error")
 
 
 def unauthorized(detail: str) -> HTTPException:
@@ -55,9 +59,14 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
 
 @router.post("/login", response_model=Token)
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: SessionDep):
-    user = authenticate(db, form.username, form.password)
+    email = form.username.lower()
+    ratelimit.check_login_allowed(email)
+    user = authenticate(db, email, form.password)
     if user is None:
+        ratelimit.record_failure(email)
+        log.warning("failed sign-in for %s", email)
         raise unauthorized("Incorrect email or password")
+    ratelimit.reset(email)
     return Token(access_token=create_access_token(user.id))
 
 
