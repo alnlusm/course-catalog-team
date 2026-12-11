@@ -1,14 +1,23 @@
 import { getJson } from "@/lib/api";
+import { authFetch } from "@/lib/auth-api";
+import { verifySession } from "@/lib/dal";
 
 type Student = { id: number; name: string; email: string };
 type Enrollment = { id: number; courseId: string };
 type Course = { id: string; title: string; credits: number; level: string };
 
 export default async function MyCoursesRestPage() {
-  const [student, enrollments] = await Promise.all([
-    getJson<Student>("/students/2"),
-    getJson<Enrollment[]>("/students/2/enrollments"),
+  const user = await verifySession("/my-courses-rest");
+  if (user.studentId === null) {
+    return <p className="text-ink-soft">Administrators have no enrollments.</p>;
+  }
+  const [studentRes, enrollmentsRes] = await Promise.all([
+    authFetch(`/students/${user.studentId}`),
+    authFetch(`/students/${user.studentId}/enrollments`),
   ]);
+  if (!studentRes?.ok || !enrollmentsRes?.ok) throw new Error("API error");
+  const student: Student = await studentRes.json();
+  const enrollments: Enrollment[] = await enrollmentsRes.json();
   const courses = await Promise.all(
     enrollments.map((e) => getJson<Course>(`/courses/${e.courseId}`)),
   );

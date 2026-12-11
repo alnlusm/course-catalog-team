@@ -1,4 +1,6 @@
+import { verifySession } from "@/lib/dal";
 import { gql } from "@/lib/graphql";
+import { readToken } from "@/lib/session";
 
 const MY_COURSES = `
   query MyCourses($id: ID!) {
@@ -20,7 +22,16 @@ type MyCourses = {
 };
 
 export default async function MyCoursesPage() {
-  const { student } = await gql<MyCourses>(MY_COURSES, { id: "2" });
+  const user = await verifySession("/my-courses");
+  if (user.studentId === null) {
+    return <p className="text-ink-soft">Administrators have no enrollments.</p>;
+  }
+  const token = await readToken();
+  const { student } = await gql<MyCourses>(
+    MY_COURSES,
+    { id: String(user.studentId) },
+    token,
+  );
   if (student === null) throw new Error("Student not found");
 
   return (
