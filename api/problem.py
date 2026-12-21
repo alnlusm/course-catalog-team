@@ -4,6 +4,7 @@ from http import HTTPStatus
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from services import ServiceError
@@ -89,6 +90,11 @@ def install(app: FastAPI) -> None:
             type=BASE + "validation-error",
             errors=errors,
         )
+
+    @app.exception_handler(OperationalError)
+    async def on_database_down(request: Request, exc: OperationalError):
+        log.error("database unavailable on %s %s", request.method, request.url.path)
+        return problem(request, 503, "Service Unavailable", "The database is unavailable, try again later")
 
     @app.exception_handler(Exception)
     async def on_unexpected(request: Request, exc: Exception):
