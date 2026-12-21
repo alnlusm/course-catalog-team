@@ -108,7 +108,7 @@ erDiagram
 
 ## Known limitations
 
-- The public deployment (DEP-05) is not published yet.
+- The public deployment (DEP-05) runs on Railway: PostgreSQL and the videos are on persistent volumes; the database has no public address; secrets live only in Railway variables.
 - Search in mock mode matches words, not meaning; meaning-based search needs `AI_MODE=live`.
 - Rate limits and WebSocket connections are kept per process (decisions 2 and 4).
 - `pip-audit` and `npm audit --omit=dev --audit-level=high` report no vulnerabilities at the time of writing.

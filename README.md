@@ -18,7 +18,7 @@ docker compose up --build
 
 - site: http://localhost:3000
 - API and Swagger: http://localhost:8000/docs
-- public deployment: not published yet (see "Known limitations" in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md))
+- public deployment: https://web-production-fb38c4ef.up.railway.app (API: https://api-production-7884487b.up.railway.app, Railway, `ENV=production`)
 
 The first start applies migrations and loads demo data (12 courses, 3 courses with video lessons).
 `docker compose down` keeps the data, `docker compose down -v` resets it.
