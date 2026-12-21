@@ -105,7 +105,7 @@ def seed_catalog(db) -> None:
             if lesson is None:
                 lesson = Lesson(course_id=course_id, position=position, title=title,
                                 description=f"Lesson {position} of the course: {title.lower()}.",
-                                duration_seconds=6, is_preview=position == 1)
+                                duration_seconds=12, is_preview=position == 1)
                 db.add(lesson)
             ensure_video(lesson)
     db.commit()
