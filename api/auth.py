@@ -2,16 +2,16 @@ import logging
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from db import get_db
-from models import User
 import ratelimit
 import services
+from db import get_db
+from models import User
 from schemas import CamelModel, Token
 from security import (
     DUMMY_HASH,
@@ -26,7 +26,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-log = logging.getLogger("uvicorn.error")
+log = logging.getLogger("catalog")
 
 
 def unauthorized(detail: str) -> HTTPException:
@@ -71,7 +71,9 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: SessionDep)
 
 
 def get_optional_user(
-    token: Annotated[str | None, Depends(oauth2_scheme)], db: SessionDep
+    request: Request,
+    token: Annotated[str | None, Depends(oauth2_scheme)],
+    db: SessionDep,
 ) -> User | None:
     if token is None:
         return None
@@ -82,6 +84,7 @@ def get_optional_user(
     user = db.get(User, user_id)
     if user is None:
         raise unauthorized("Invalid or expired token")
+    request.state.user_id = user.id
     return user
 
 
@@ -105,3 +108,6 @@ AdminUser = Annotated[User, Depends(require_admin)]
 
 def can_access_student(user: User, student_id: int) -> bool:
     return user.role == "admin" or user.student_id == student_id
+
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]

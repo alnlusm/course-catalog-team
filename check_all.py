@@ -3,6 +3,7 @@ import secrets
 import sys
 
 import httpx
+from websockets.sync.client import connect
 
 API = os.environ.get("API_URL", "http://localhost:8000")
 WEB = os.environ.get("WEB_URL", "http://localhost:3000")
@@ -17,6 +18,9 @@ PUBLIC = {
     ("GET", "/courses"),
     ("GET", "/courses/{course_id}"),
     ("GET", "/stats/courses"),
+    ("GET", "/courses/{course_id}/lessons"),
+    ("GET", "/courses/{course_id}/similar"),
+    ("GET", "/tags"),
     ("GET", "/graphql"),
     ("POST", "/graphql"),
 }
@@ -186,7 +190,7 @@ for path, methods in paths.items():
     for method in methods:
         if (method.upper(), path) in PUBLIC:
             continue
-        url = path.replace("{course_id}", "api-design").replace("{student_id}", "1").replace("{enrollment_id}", "1")
+        url = path.replace("{course_id}", "api-design").replace("{lesson_id}", "1").replace("{student_id}", "1").replace("{enrollment_id}", "1")
         status = api(method.upper(), url, json={}).status_code
         if status != 401:
             open_routes.append(f"{method.upper()} {path}={status}")
@@ -218,6 +222,178 @@ check("depth 6 - rejected", "exceeds maximum operation depth" in gql_error(gql(d
 aliases = "{ " + " ".join(f'a{i}: course(id: "api-design") {{ id }}' for i in range(11)) + " }"
 check("11 aliases - rejected", "aliases found" in gql_error(gql(aliases)), "")
 check("limit 101 - rejected", "limit must be between" in gql_error(gql("{ courses(limit: 101) { id } }")), "")
+
+print("== courses admin (FR-07)")
+new_id = f"check-{secrets.token_hex(3)}"
+course_body = {"id": new_id, "title": "Check Course", "description": "Temporary course", "credits": 3, "isElective": True, "level": "beginner"}
+r = api("POST", "/courses", token_a, json=course_body)
+check("create course as student - 403", r.status_code == 403, r.status_code)
+r = api("POST", "/courses", admin, json={**course_body, "likes": 5})
+check("extra field likes - 422", r.status_code == 422 and is_problem(r), r.status_code)
+r = api("POST", "/courses", admin, json={**course_body, "id": "Bad Id"})
+check("id not a slug - 422", r.status_code == 422, r.status_code)
+r = api("POST", "/courses", admin, json=course_body)
+check("create course as admin - 201", r.status_code == 201, r.status_code)
+r = api("POST", "/courses", admin, json=course_body)
+check("same id again - 409 course-id-taken", r.status_code == 409 and is_problem(r, "course-id-taken"), r.status_code)
+update = {k: v for k, v in course_body.items() if k != "id"} | {"title": "Check Course Edited"}
+r = api("PUT", f"/courses/{new_id}", admin, json=update)
+check("edit course - 200 and new title", r.status_code == 200 and r.json()["title"] == "Check Course Edited", r.status_code)
+r = api("DELETE", "/courses/modern-frontend", admin)
+check("delete course with enrollments - 409 course-has-enrollments", r.status_code == 409 and is_problem(r, "course-has-enrollments"), r.status_code)
+
+print("== lessons and video (VID-01..VID-04)")
+MP4 = b"\x00\x00\x00\x18ftypisom" + bytes(4000)
+WEBM = b"\x1a\x45\xdf\xa3" + bytes(4000)
+lesson_body = {"title": "Check lesson", "description": "Draft", "durationSeconds": 30, "isPreview": False}
+r = api("POST", f"/courses/{new_id}/lessons", token_a, json=lesson_body)
+check("create lesson as student - 403", r.status_code == 403, r.status_code)
+r = api("POST", "/courses/no-such-course/lessons", admin, json=lesson_body)
+check("lesson for unknown course - 404 course-not-found", r.status_code == 404 and is_problem(r, "course-not-found"), r.status_code)
+r = api("POST", f"/courses/{new_id}/lessons", admin, json=lesson_body)
+check("create draft lesson - 201 at position 1", r.status_code == 201 and r.json()["position"] == 1, r.status_code)
+lesson_id = r.json()["id"]
+r = api("GET", f"/courses/{new_id}/lessons")
+check("draft is hidden from a guest", r.json() == [], r.json())
+r = api("GET", f"/courses/{new_id}/lessons", admin)
+check("draft is visible to admin with hasVideo false", r.json() and r.json()[0]["hasVideo"] is False, "")
+r = api("GET", f"/lessons/{lesson_id}", token_a)
+check("draft for a student - 404 lesson-not-found", r.status_code == 404 and is_problem(r, "lesson-not-found"), r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video", admin)
+check("no video yet for admin - 404 video-not-found", r.status_code == 404 and is_problem(r, "video-not-found"), r.status_code)
+r = api("PUT", f"/lessons/{lesson_id}/video", admin, content=b"<html><body>not a video</body></html>" * 10, headers={"Content-Type": "video/mp4"})
+check("HTML disguised as MP4 - 415", r.status_code == 415 and is_problem(r, "unsupported-video-type"), r.status_code)
+r = api("PUT", f"/lessons/{lesson_id}/video", admin, content=b"\x00\x00\x00\x18ftypisom" + bytes(51 * 1024 * 1024))
+check("file over MAX_VIDEO_MB - 413", r.status_code == 413 and is_problem(r, "video-too-large"), r.status_code)
+r = api("PUT", f"/lessons/{lesson_id}/video", token_a, content=MP4)
+check("upload as student - 403", r.status_code == 403, r.status_code)
+r = api("PUT", f"/lessons/{lesson_id}/video", admin, content=WEBM)
+check("upload WebM - 200", r.status_code == 200 and r.json()["videoType"] == "webm", r.status_code)
+r = api("PUT", f"/lessons/{lesson_id}/video", admin, content=MP4)
+body = r.json()
+check("replace with MP4 - 200, no key or path in the answer", r.status_code == 200 and body["videoType"] == "mp4" and "videoKey" not in body and "/" not in str(body.get("videoSize")), r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video")
+check("video as guest - 401", r.status_code == 401, r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video", token_a)
+check("video without enrollment - 403", r.status_code == 403, r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video", admin)
+check("full video - 200 with headers", r.status_code == 200 and r.headers.get("accept-ranges") == "bytes" and r.headers.get("x-content-type-options") == "nosniff" and r.headers.get("content-type") == "video/mp4", r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video", admin, headers={"Range": "bytes=0-9"})
+check("Range bytes=0-9 - 206 and 10 bytes", r.status_code == 206 and len(r.content) == 10 and r.headers.get("content-range") == f"bytes 0-9/{len(MP4)}", r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video", admin, headers={"Range": "bytes=-5"})
+check("Range bytes=-5 - the last 5 bytes", r.status_code == 206 and len(r.content) == 5, r.status_code)
+r = api("GET", f"/lessons/{lesson_id}/video", admin, headers={"Range": "bytes=999999-"})
+check("range beyond the file - 416", r.status_code == 416 and r.headers.get("content-range") == f"bytes */{len(MP4)}", r.status_code)
+
+demo = login("akbota@example.com", "akbota-demo-pass").json()["access_token"]
+lessons = api("GET", "/courses/modern-frontend/lessons").json()
+check("demo course has lessons with video", len(lessons) >= 3 and "description" not in lessons[0], len(lessons))
+preview = next(lesson["id"] for lesson in lessons if lesson["isPreview"])
+closed = next(lesson["id"] for lesson in lessons if not lesson["isPreview"])
+r = api("GET", f"/lessons/{preview}/video", token_b, headers={"Range": "bytes=0-9"})
+check("preview for any signed-in user - 206", r.status_code == 206, r.status_code)
+r = api("GET", f"/lessons/{closed}/video", demo, headers={"Range": "bytes=0-9"})
+check("enrolled student - 206", r.status_code == 206, r.status_code)
+catalog = {c["id"]: c for c in api("GET", "/courses", params={"page_size": 100}).json()}
+check("catalog shows lessons count and duration", catalog["modern-frontend"]["lessonsCount"] == len(lessons) and catalog["modern-frontend"]["durationSeconds"] > 0, "")
+check("at least 12 courses and 9 lessons with video (FR-08)", len(catalog) >= 12 and sum(c["lessonsCount"] for c in catalog.values()) >= 9, len(catalog))
+
+print("== progress (VID-05)")
+r = api("PUT", f"/lessons/{closed}/progress", admin, json={"completed": True})
+check("admin marks a lesson - 403", r.status_code == 403, r.status_code)
+r = api("PUT", f"/lessons/{closed}/progress", token_b, json={"completed": True})
+check("student without enrollment marks - 403", r.status_code == 403, r.status_code)
+r = api("PUT", f"/lessons/{closed}/progress", demo, json={"completed": "yes"})
+check("completed not a boolean - 422", r.status_code == 422, r.status_code)
+before = api("GET", "/courses/modern-frontend/progress", demo).json()["percent"]
+last = lessons[-1]["id"]
+first = api("PUT", f"/lessons/{last}/progress", demo, json={"completed": True}).json()["percent"]
+again = api("PUT", f"/lessons/{last}/progress", demo, json={"completed": True})
+check("marking raises percent, repeat is 200", first > before and again.status_code == 200 and again.json()["percent"] == first, (before, first))
+after = api("PUT", f"/lessons/{last}/progress", demo, json={"completed": False}).json()
+check("unmarking lowers percent back", after["percent"] == before, after["percent"])
+r = api("GET", "/courses/modern-frontend/progress", token_b).json()
+check("not enrolled - zeros", r["percent"] == 0 and r["completedLessons"] == 0, r)
+
+r = api("DELETE", f"/lessons/{lesson_id}", admin)
+check("delete lesson - 204", r.status_code == 204, r.status_code)
+r = api("GET", f"/lessons/{lesson_id}", admin)
+check("deleted lesson - 404", r.status_code == 404, r.status_code)
+r = api("DELETE", f"/courses/{new_id}", admin)
+check("delete course without enrollments - 204", r.status_code == 204, r.status_code)
+
+print("== N+1 (API-05)")
+for course_id in ("backend-fastapi", "ai-integration", "databases-postgresql", "api-design", "python-basics"):
+    api("POST", "/enrollments", token_b, json={"courseId": course_id, "studentId": me_b["studentId"]})
+query = f'{{ student(id: "{me_b["studentId"]}") {{ enrollments {{ enrolledAt course {{ title lessonsCount durationSeconds }} progress {{ percent nextLessonId }} }} }} }}'
+r = api("POST", "/graphql", token_b, json={"query": query})
+count = len(r.json()["data"]["student"]["enrollments"])
+check("5 enrollments with progress - at most 6 SQL", count == 5 and int(r.headers.get("x-sql-queries", 99)) <= 6, (count, r.headers.get("x-sql-queries")))
+
+print("== realtime (RT-01..RT-04)")
+WS = API.replace("http", "ws", 1) + "/ws"
+r = api("POST", "/ws/ticket")
+check("ticket as guest - 401", r.status_code == 401, r.status_code)
+
+
+def ws_refused(url: str, origin: str) -> bool:
+    try:
+        with connect(url, origin=origin, open_timeout=5) as sock:
+            sock.recv(timeout=3)
+    except Exception:
+        return True
+    return False
+
+
+ticket = api("POST", "/ws/ticket", token_b).json()["ticket"]
+check("foreign Origin - connection closed", ws_refused(f"{WS}?ticket={ticket}", "https://evil.example"), "")
+check("no ticket - connection closed", ws_refused(WS, "http://localhost:3000"), "")
+ticket = api("POST", "/ws/ticket", token_b).json()["ticket"]
+with connect(f"{WS}?ticket={ticket}", origin="http://localhost:3000") as sock:
+    sock.send('{"type": "ping"}')
+    check("ping - pong", '"pong"' in sock.recv(timeout=5), "")
+    api("POST", "/courses/api-design/like", token_a)
+    event = sock.recv(timeout=5)
+    check("like is delivered as course.liked", "course.liked" in event, event[:60])
+check("used ticket - refused", ws_refused(f"{WS}?ticket={ticket}", "http://localhost:3000"), "")
+
+print("== AI in mock mode (AI-01..AI-07)")
+r = api("POST", "/ai/recommend", json={"interests": "python"})
+check("recommend as guest - 401", r.status_code == 401, r.status_code)
+r = api("POST", "/ai/recommend", token_b, json={"interests": "x"})
+check("too short interests - 422", r.status_code == 422, r.status_code)
+r = api("POST", "/ai/recommend", demo, json={"interests": "I like data, python and machine learning"})
+picks = [item["courseId"] for item in r.json().get("recommendations", [])]
+check("recommend - real courses, not enrolled ones", r.status_code == 200 and picks and all(p in catalog for p in picks) and "modern-frontend" not in picks, picks)
+r = api("GET", "/search", demo, params={"q": "containers and docker"})
+check("search by meaning finds DevOps", r.status_code == 200 and r.json() and r.json()[0]["courseId"] == "devops-docker", r.json()[:1])
+r = api("POST", "/ai/ask", demo, json={"question": "Where can I learn about the weather on Mars?"})
+check("question outside the catalog - no sources", r.status_code == 200 and r.json()["sources"] == [], r.json())
+codes = [api("GET", "/search", token_a, params={"q": "python"}).status_code for _ in range(11)]
+check("11th AI request in a minute - 429", codes[-1] == 429 and codes[0] == 200, codes[-2:])
+
+print("== extra features: favorites, tags, similar (FX)")
+r = api("PUT", "/favorites/api-design")
+check("favorite as guest - 401", r.status_code == 401, r.status_code)
+r = api("PUT", "/favorites/no-such-course", token_b)
+check("favorite unknown course - 404", r.status_code == 404, r.status_code)
+r = api("PUT", "/favorites/api-design", token_b)
+again = api("PUT", "/favorites/api-design", token_b)
+check("add favorite twice - 204 both times", r.status_code == 204 and again.status_code == 204, (r.status_code, again.status_code))
+r = api("GET", f"/students/{me_b['studentId']}/favorites", token_a)
+check("someone else's favorites - 403", r.status_code == 403, r.status_code)
+r = api("GET", "/favorites", token_b)
+check("my favorites list it", [c["id"] for c in r.json()] == ["api-design"], r.status_code)
+r = api("DELETE", "/favorites/api-design", token_b)
+check("remove favorite - 204", r.status_code == 204, r.status_code)
+r = api("GET", "/courses", params={"tag": "python"})
+check("tag filter returns only tagged courses", r.json() and all("python" in c["tags"] for c in r.json()), len(r.json()))
+r = api("GET", "/courses", params={"tag": "Bad Tag!"})
+check("invalid tag - 422", r.status_code == 422, r.status_code)
+r = api("PUT", "/courses/api-design/tags", token_a, json={"tags": ["x"]})
+check("set tags as student - 403", r.status_code == 403, r.status_code)
+r = api("GET", "/courses/machine-learning/similar")
+check("similar courses exclude the course itself", r.status_code == 200 and r.json() and all(c["courseId"] != "machine-learning" for c in r.json()), r.status_code)
 
 print("== injection, CORS, headers (SEC-04, SEC-06, SEC-08)")
 injection = "' OR '1'='1"

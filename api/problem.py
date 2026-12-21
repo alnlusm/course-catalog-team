@@ -10,7 +10,7 @@ from services import ServiceError
 
 BASE = "https://example.com/problems/"
 
-log = logging.getLogger("uvicorn.error")
+log = logging.getLogger("catalog")
 
 PROBLEMS = {
     "EMAIL_TAKEN": (409, "email-taken", "Email already in use"),
@@ -18,6 +18,16 @@ PROBLEMS = {
     "COURSE_NOT_FOUND": (404, "course-not-found", "Course not found"),
     "STUDENT_NOT_FOUND": (404, "student-not-found", "Student not found"),
     "ENROLLMENT_NOT_FOUND": (404, "enrollment-not-found", "Enrollment not found"),
+    "COURSE_ID_TAKEN": (409, "course-id-taken", "Course id already taken"),
+    "COURSE_HAS_ENROLLMENTS": (409, "course-has-enrollments", "Course has enrollments"),
+    "LESSON_NOT_FOUND": (404, "lesson-not-found", "Lesson not found"),
+    "VIDEO_NOT_FOUND": (404, "video-not-found", "Video not found"),
+    "VIDEO_TOO_LARGE": (413, "video-too-large", "Video is too large"),
+    "UNSUPPORTED_VIDEO_TYPE": (415, "unsupported-video-type", "Unsupported video type"),
+    "RANGE_NOT_SATISFIABLE": (416, "range-not-satisfiable", "Range not satisfiable"),
+    "AI_UNAVAILABLE": (503, "ai-unavailable", "AI is unavailable"),
+    "AI_BAD_RESPONSE": (502, "ai-bad-response", "AI returned an invalid answer"),
+    "ALREADY_FAVORITE": (409, "already-favorite", "Already in favorites"),
 }
 
 
@@ -54,8 +64,9 @@ def install(app: FastAPI) -> None:
         title = HTTPStatus(exc.status_code).phrase
         detail = exc.detail if exc.detail != title else None
         if exc.status_code in (401, 403, 429):
-            log.warning("refused %s %s %s %s", exc.status_code, request.method,
-                        request.url.path, detail)
+            user_id = getattr(request.state, "user_id", "-")
+            log.warning("refused %s %s %s user=%s %s", exc.status_code,
+                        request.method, request.url.path, user_id, detail)
         slug = getattr(exc, "slug", None)
         kind = BASE + slug if slug else "about:blank"
         return problem(request, exc.status_code, title, detail, type=kind,
