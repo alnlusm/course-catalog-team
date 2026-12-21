@@ -4,7 +4,8 @@ A catalog of courses with enrollment: guests browse courses, students register,
 sign in and enroll, the administrator manages students and sees all enrollments.
 Backend on FastAPI + PostgreSQL (REST and GraphQL), frontend on Next.js 16.
 
-Team: Abilzhanova Akbota (Frontend), Ernazar (Backend), Taskyn (DevOps and checks).
+Team: Abilzhanova Akbota (Frontend), Alimkhan Ernazar (Backend), Kaltayev Taskyn (Data and Security),
+Yaksheyeva Nadezhda (DevOps and checks).
 Roles and requirement numbers — [docs/TEAM.md](docs/TEAM.md).
 
 ## Status
