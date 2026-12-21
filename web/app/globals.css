@@ -70,3 +70,7 @@
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   }
 }
+
+html {
+  scrollbar-gutter: stable;
+}

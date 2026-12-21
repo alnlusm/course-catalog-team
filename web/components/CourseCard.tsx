@@ -25,14 +25,18 @@ export default function CourseCard({ course, favorite = false }: { course: Cours
               ))}
             </ul>
           )}
-          <div className="mt-auto flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm text-ink-soft">
+          <div className="mt-auto flex flex-col gap-1 border-t border-blush-100 pt-3 text-sm text-ink-soft">
             <span>
-              {course.level} · {course.credits} cr.
+              {course.lessonsCount > 0
+                ? `${course.lessonsCount} lessons · ${duration(course.durationSeconds)}`
+                : "Lessons coming soon"}
             </span>
-            <span>
-              {course.lessonsCount} lessons · {duration(course.durationSeconds)}
-            </span>
-            <span>♥ {course.likes}</span>
+            <div className="flex justify-between">
+              <span>
+                {course.level} · {course.credits} cr.
+              </span>
+              <span>♥ {course.likes}</span>
+            </div>
           </div>
         </CardContent>
       </Card>
