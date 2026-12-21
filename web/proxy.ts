@@ -1,18 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PRIVATE = ["/account", "/my-courses"];
+const PRIVATE = ["/account", "/my-courses", "/favorites", "/assistant", "/admin"];
 const GUEST_ONLY = ["/login", "/register"];
 
 function contentSecurityPolicy(nonce: string): string {
   const dev = process.env.NODE_ENV !== "production";
-  const api = process.env.NEXT_PUBLIC_API_URL ?? "";
+  const ws = process.env.NEXT_PUBLIC_WS_URL ?? "";
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
-    `connect-src 'self' ${api}${dev ? " ws:" : ""}`,
+    `connect-src 'self' ${ws}${dev ? " ws:" : ""}`,
     "media-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -25,12 +25,13 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const signedIn = request.cookies.has("session");
 
-  if (!signedIn && PRIVATE.some((path) => pathname.startsWith(path))) {
+  const lessonPage = /^\/courses\/[^/]+\/lessons\//.test(pathname);
+  if (!signedIn && (lessonPage || PRIVATE.some((path) => pathname.startsWith(path)))) {
     const url = new URL("/login", request.url);
     url.searchParams.set("next", pathname + search);
     return NextResponse.redirect(url);
   }
-  if (signedIn && GUEST_ONLY.includes(pathname)) {
+  if (signedIn && GUEST_ONLY.includes(pathname) && !request.nextUrl.searchParams.has("expired")) {
     return NextResponse.redirect(new URL("/my-courses", request.url));
   }
 

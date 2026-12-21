@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { API_URL } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { readToken } from "@/lib/session";
 
 export type CurrentUser = {
@@ -11,15 +11,20 @@ export type CurrentUser = {
   studentId: number | null;
 };
 
-export const verifySession = cache(async (next = "/account"): Promise<CurrentUser> => {
-  const login = `/login?next=${encodeURIComponent(next)}`;
+export const getUser = cache(async (): Promise<CurrentUser | null> => {
   const token = await readToken();
-  if (!token) redirect(login);
-  const res = await fetch(`${API_URL}/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (res.status === 401) redirect(login);
+  if (!token) return null;
+  const res = await apiFetch("/me", {}, token);
+  if (res.status === 401) return null;
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
 });
+
+export async function verifySession(next = "/account"): Promise<CurrentUser> {
+  const user = await getUser();
+  if (user === null) {
+    const expired = (await readToken()) ? "&expired=1" : "";
+    redirect(`/login?next=${encodeURIComponent(next)}${expired}`);
+  }
+  return user;
+}

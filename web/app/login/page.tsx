@@ -4,10 +4,10 @@ import { use, useActionState } from "react";
 import Link from "next/link";
 import { login } from "./actions";
 
-type Props = { searchParams: Promise<{ next?: string }> };
+type Props = { searchParams: Promise<{ next?: string; expired?: string }> };
 
 export default function LoginPage({ searchParams }: Props) {
-  const { next } = use(searchParams);
+  const { next, expired } = use(searchParams);
   const [state, action, pending] = useActionState(login, undefined);
 
   return (
@@ -15,7 +15,7 @@ export default function LoginPage({ searchParams }: Props) {
       <h1 className="font-serif text-3xl text-ink">Log in</h1>
       {next && (
         <p role="alert" className="mt-2 text-sm text-rosewood">
-          Session expired. Please sign in again
+          {expired ? "Session expired. Please sign in again" : "Please sign in to continue"}
         </p>
       )}
       <form action={action} className="mt-6 flex flex-col gap-3">
