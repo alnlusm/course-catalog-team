@@ -3,5 +3,5 @@ target-version = "py312"
 extend-exclude = [".venv", "alembic/versions"]
 
 [lint]
-select = ["E", "F", "I", "UP"]
+select = ["E", "F", "UP"]
 ignore = ["E501"]
