@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     openai_embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 256
     search_min_score: float = 0.25
+    ai_requests_per_minute: int = Field(default=10, ge=1)
 
     @property
     def production(self) -> bool:

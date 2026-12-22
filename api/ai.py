@@ -24,7 +24,7 @@ WORD = re.compile(r"[a-z0-9]+")
 STOP = {"a", "an", "and", "the", "of", "in", "to", "for", "with", "on", "how", "what",
         "i", "me", "my", "is", "are", "do", "want", "learn", "about", "course", "courses"}
 
-RATE_LIMIT, RATE_WINDOW = 10, 60
+RATE_WINDOW = 60
 _calls: dict[int, deque[float]] = defaultdict(deque)
 
 
@@ -37,7 +37,7 @@ def check_rate(user_id: int) -> None:
     now = time.monotonic()
     while calls and now - calls[0] > RATE_WINDOW:
         calls.popleft()
-    if len(calls) >= RATE_LIMIT:
+    if len(calls) >= settings.ai_requests_per_minute:
         retry = int(RATE_WINDOW - (now - calls[0])) + 1
         error = HTTPException(429, "Too many AI requests", {"Retry-After": str(retry)})
         error.slug = "rate-limited"
