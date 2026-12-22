@@ -22,7 +22,7 @@ import services
 from auth import can_access_student, get_optional_user
 from config import settings
 from db import get_db
-from models import Course, Enrollment, Student, User
+from models import Course, Enrollment, Lesson, LessonProgress, Student, User
 
 
 def check_limit(limit: int) -> int:
@@ -58,6 +58,30 @@ def batch_loader(db: Session, column, many: bool = False) -> DataLoader:
     return DataLoader(load_fn=load)
 
 
+def lessons_loader(db: Session) -> DataLoader:
+    async def load(keys: list) -> list:
+        stmt = services.published(select(Lesson).where(Lesson.course_id.in_(keys)))
+        groups = defaultdict(list)
+        for lesson in db.scalars(stmt.order_by(Lesson.position, Lesson.id)):
+            groups[lesson.course_id].append(lesson)
+        return [groups[key] for key in keys]
+
+    return DataLoader(load_fn=load)
+
+
+def completed_loader(db: Session) -> DataLoader:
+    async def load(keys: list) -> list:
+        stmt = select(LessonProgress.student_id, LessonProgress.lesson_id).where(
+            LessonProgress.student_id.in_(keys)
+        )
+        done = defaultdict(set)
+        for student_id, lesson_id in db.execute(stmt):
+            done[student_id].add(lesson_id)
+        return [done[key] for key in keys]
+
+    return DataLoader(load_fn=load)
+
+
 class Context(BaseContext):
     def __init__(self, db: Session, user: User | None):
         super().__init__()
@@ -67,6 +91,8 @@ class Context(BaseContext):
         self.student = batch_loader(db, Student.id)
         self.enrollments_of_course = batch_loader(db, Enrollment.course_id, many=True)
         self.enrollments_of_student = batch_loader(db, Enrollment.student_id, many=True)
+        self.lessons = lessons_loader(db)
+        self.completed = completed_loader(db)
 
 
 def get_context(
@@ -106,6 +132,24 @@ class UserType:
     role: str
 
 
+@strawberry.type(name="Lesson")
+class LessonType:
+    id: strawberry.ID
+    position: int
+    title: str
+    description: str
+    duration_seconds: int
+    is_preview: bool
+
+
+@strawberry.type(name="Progress")
+class ProgressType:
+    completed_lessons: int
+    total_lessons: int
+    percent: int
+    next_lesson_id: strawberry.ID | None
+
+
 @strawberry.type(name="Course")
 class CourseType:
     id: strawberry.ID
@@ -117,8 +161,24 @@ class CourseType:
     level: str
 
     @strawberry.field
+    async def enrolled_count(self, info: Info) -> int:
+        return len(await info.context.enrollments_of_course.load(self.id))
+
+    @strawberry.field(permission_classes=[IsAdmin])
     async def enrollments(self, info: Info) -> list["EnrollmentType"]:
         return await info.context.enrollments_of_course.load(self.id)
+
+    @strawberry.field
+    async def lessons(self, info: Info) -> list[LessonType]:
+        return await info.context.lessons.load(self.id)
+
+    @strawberry.field
+    async def lessons_count(self, info: Info) -> int:
+        return len(await info.context.lessons.load(self.id))
+
+    @strawberry.field
+    async def duration_seconds(self, info: Info) -> int:
+        return sum(lesson.duration_seconds for lesson in await info.context.lessons.load(self.id))
 
 
 @strawberry.type(name="Student")
@@ -127,7 +187,7 @@ class StudentType:
     name: str
     email: str | None = strawberry.field(permission_classes=[IsSelfOrAdmin])
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsSelfOrAdmin])
     async def enrollments(self, info: Info) -> list["EnrollmentType"]:
         return await info.context.enrollments_of_student.load(int(self.id))
 
@@ -146,6 +206,18 @@ class EnrollmentType:
     @strawberry.field
     async def student(self, info: Info) -> StudentType:
         return await info.context.student.load(self.student_id)
+
+    @strawberry.field
+    async def progress(self, info: Info) -> ProgressType:
+        lessons = await info.context.lessons.load(self.course_id)
+        done = await info.context.completed.load(self.student_id)
+        found = services.build_progress([lesson.id for lesson in lessons], done)
+        return ProgressType(
+            completed_lessons=found.completed_lessons,
+            total_lessons=found.total_lessons,
+            percent=found.percent,
+            next_lesson_id=found.next_lesson_id,
+        )
 
 
 @strawberry.type
@@ -204,11 +276,14 @@ class Query:
         stmt = select(Student).order_by(Student.id).limit(check_limit(limit))
         return info.context.db.scalars(stmt).all()
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsAuthenticated])
     def student(self, info: Info, id: strawberry.ID) -> StudentType | None:
-        return info.context.db.get(Student, parse_id(id))
+        student_id = parse_id(id)
+        if not can_access_student(info.context.user, student_id):
+            raise GraphQLError("Not allowed to read this student")
+        return info.context.db.get(Student, student_id)
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsAdmin])
     def enrollments(self, info: Info, limit: int = 20) -> list[EnrollmentType]:
         stmt = select(Enrollment).order_by(Enrollment.id).limit(check_limit(limit))
         return info.context.db.scalars(stmt).all()
@@ -216,17 +291,18 @@ class Query:
 
 @strawberry.type
 class Mutation:
-    @strawberry.mutation
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
     def enroll(self, info: Info, input: EnrollInput) -> EnrollPayload:
+        student_id = parse_id(input.student_id)
+        if not can_access_student(info.context.user, student_id):
+            raise GraphQLError("You can enroll only yourself")
         try:
-            enrollment = services.enroll(
-                info.context.db, input.course_id, parse_id(input.student_id)
-            )
+            enrollment = services.enroll(info.context.db, input.course_id, student_id)
         except services.ServiceError as err:
             return EnrollPayload(user_errors=as_user_errors(err))
         return EnrollPayload(enrollment=enrollment)
 
-    @strawberry.mutation
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
     def like_course(self, info: Info, id: strawberry.ID) -> LikePayload:
         try:
             course = services.like_course(info.context.db, id)
@@ -240,7 +316,7 @@ extensions = [
     MaxAliasesLimiter(max_alias_count=10),
     MaskErrors(should_mask_error=should_mask),
 ]
-if not settings.graphql_introspection:
+if not settings.graphql_introspection or settings.production:
     extensions.append(DisableIntrospection())
 
 schema = strawberry.Schema(query=Query, mutation=Mutation, extensions=extensions)

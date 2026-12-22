@@ -18,7 +18,7 @@ export default function Error({
     <section className="max-w-2xl">
       <h1 className="font-serif text-3xl text-ink">Something went wrong</h1>
       <p className="mt-2 text-ink-soft">
-        Could not load the data. The backend may not be running.
+        Could not load the data. The server may be unavailable, try again in a minute.
       </p>
       <Button
         variant="outline"

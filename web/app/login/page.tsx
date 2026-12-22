@@ -1,16 +1,30 @@
 "use client";
 
-import { useActionState } from "react";
+import { use, useActionState } from "react";
+import Link from "next/link";
 import { login } from "./actions";
 
-export default function LoginPage() {
+type Props = { searchParams: Promise<{ next?: string; expired?: string }> };
+
+export default function LoginPage({ searchParams }: Props) {
+  const { next, expired } = use(searchParams);
   const [state, action, pending] = useActionState(login, undefined);
 
   return (
     <section className="mx-auto max-w-sm">
       <h1 className="font-serif text-3xl text-ink">Log in</h1>
+      {next && (
+        <p role="alert" className="mt-2 text-sm text-rosewood">
+          {expired ? "Session expired. Please sign in again" : "Please sign in to continue"}
+        </p>
+      )}
       <form action={action} className="mt-6 flex flex-col gap-3">
+        <input type="hidden" name="next" value={next ?? ""} />
+        <label htmlFor="email" className="text-sm text-ink-soft">
+          E-mail
+        </label>
         <input
+          id="email"
           name="email"
           type="email"
           autoComplete="username"
@@ -19,7 +33,11 @@ export default function LoginPage() {
           defaultValue={state?.email}
           className="rounded-lg border border-blush-200 bg-white px-3 py-2 text-ink"
         />
+        <label htmlFor="password" className="text-sm text-ink-soft">
+          Password
+        </label>
         <input
+          id="password"
           name="password"
           type="password"
           autoComplete="current-password"
@@ -39,6 +57,12 @@ export default function LoginPage() {
           Log in
         </button>
       </form>
+      <p className="mt-4 text-sm text-ink-soft">
+        No account?{" "}
+        <Link href="/register" className="text-rosewood underline">
+          Register
+        </Link>
+      </p>
     </section>
   );
 }

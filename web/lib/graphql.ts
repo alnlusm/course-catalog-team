@@ -18,10 +18,13 @@ export class GraphQLRequestError extends Error {
 export async function gql<T>(
   query: string,
   variables?: Record<string, unknown>,
+  token?: string,
 ): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API_URL}/graphql`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ query, variables }),
     cache: "no-store",
   });
