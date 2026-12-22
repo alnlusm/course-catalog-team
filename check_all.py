@@ -287,6 +287,9 @@ check("Range bytes=-5 - the last 5 bytes", r.status_code == 206 and len(r.conten
 r = api("GET", f"/lessons/{lesson_id}/video", admin, headers={"Range": "bytes=999999-"})
 check("range beyond the file - 416", r.status_code == 416 and r.headers.get("content-range") == f"bytes */{len(MP4)}", r.status_code)
 
+r = api("GET", "/lessons/999999", admin)
+check("unknown lesson - 404 lesson-not-found", r.status_code == 404 and is_problem(r, "lesson-not-found"), r.status_code)
+
 demo = login("akbota@example.com", "akbota-demo-pass").json()["access_token"]
 lessons = api("GET", "/courses/modern-frontend/lessons").json()
 check("demo course has lessons with video", len(lessons) >= 3 and "description" not in lessons[0], len(lessons))
