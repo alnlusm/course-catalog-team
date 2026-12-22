@@ -1,6 +1,6 @@
 # course-catalog-api
 
-Backend of the course catalog: FastAPI, SQLAlchemy, PostgreSQL, Alembic migrations,
+Backend of the course catalog: FastAPI, SQLAlchemy, PostgreSQL, Alembic migrations, 
 GraphQL on Strawberry, and JWT login with roles (Labs 4–9, "Advanced Web Technologies").
 
 ## How to run
