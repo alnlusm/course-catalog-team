@@ -137,6 +137,7 @@ class LessonType:
     id: strawberry.ID
     position: int
     title: str
+    description: str
     duration_seconds: int
     is_preview: bool
 
